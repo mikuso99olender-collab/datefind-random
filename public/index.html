@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DATEFIND — Losowe rozmowy</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#09090d;color:#fff;font-family:Arial;text-align:center}main{max-width:1000px;margin:auto;padding:25px 15px}h1{font-size:34px}b{color:#ec4899}.videos{display:grid;grid-template-columns:2fr 1fr;gap:15px}video{width:100%;aspect-ratio:16/9;object-fit:cover;background:#191923;border-radius:18px}button{margin:7px;padding:14px 18px;border:0;border-radius:12px;font-weight:bold;cursor:pointer}.pink{background:linear-gradient(100deg,#ec4899,#8b5cf6);color:#fff}.dark{background:#282832;color:#fff}.red{background:#d33;color:#fff}#status{color:#aaa;margin:18px}@media(max-width:650px){.videos{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+<h1>DATE<b>FIND</b>.PL</h1>
+<p>Losowe rozmowy wideo</p>
+<div class="videos">
+<video id="remote" autoplay playsinline></video>
+<video id="local" autoplay muted playsinline></video>
+</div>
+<div id="status">Kliknij „Połącz losowo”</div>
+<button class="pink" id="find">POŁĄCZ LOSOWO</button>
+<button class="dark" id="next">NASTĘPNA OSOBA</button>
+<button class="dark" id="mic">🎙 Mikrofon</button>
+<button class="dark" id="cam">📷 Kamera</button>
+<button class="red" id="leave">ZAKOŃCZ</button>
+</main>
+<script src="/socket.io/socket.io.js"></script>
+<script>
+const s=io(),local=document.querySelector("#local"),remote=document.querySelector("#remote"),st=document.querySelector("#status");
+let stream,pc,candidates=[];
+const config={iceServers:[{urls:"stun:stun.l.google.com:19302"}]};
+async function start(){
+ try{stream??=await navigator.mediaDevices.getUserMedia({video:true,audio:true});local.srcObject=stream;s.emit("find-partner");st.textContent="Szukam rozmówcy..."}
+ catch(e){st.textContent="Zezwól przeglądarce na kamerę i mikrofon."}
+}
+function setup(){
+ pc=new RTCPeerConnection(config);
+ stream.getTracks().forEach(t=>pc.addTrack(t,stream));
+ pc.ontrack=e=>remote.srcObject=e.streams[0];
+ pc.onicecandidate=e=>e.candidate&&s.emit("signal",{candidate:e.candidate});
+}
+s.on("searching",()=>st.textContent="Szukam dostępnej osoby...");
+s.on("matched",async x=>{
+ setup();st.textContent="Połączono!";
+ if(x.initiator){await pc.setLocalDescription(await pc.createOffer());s.emit("signal",{description:pc.localDescription})}
+});
+s.on("signal",async x=>{
+ if(!pc)setup();
+ if(x.description){await pc.setRemoteDescription(x.description);if(x.description.type==="offer"){await pc.setLocalDescription(await pc.createAnswer());s.emit("signal",{description:pc.localDescription})}for(const c of candidates)await pc.addIceCandidate(c);candidates=[]}
+ if(x.candidate)pc.remoteDescription?pc.addIceCandidate(x.candidate):candidates.push(x.candidate)
+});
+s.on("partner-left",()=>{pc?.close();pc=null;remote.srcObject=null;st.textContent="Rozmówca zakończył rozmowę."});
+find.onclick=start;
+next.onclick=()=>{pc?.close();pc=null;remote.srcObject=null;s.emit("next-person");st.textContent="Szukam..."};
+leave.onclick=()=>{pc?.close();pc=null;s.emit("leave");remote.srcObject=null;st.textContent="Rozłączono"};
+mic.onclick=()=>{let t=stream?.getAudioTracks()[0];if(t)t.enabled=!t.enabled};
+cam.onclick=()=>{let t=stream?.getVideoTracks()[0];if(t)t.enabled=!t.enabled};
+</script>
+</body>
+</html>
